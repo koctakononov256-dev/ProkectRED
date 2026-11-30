@@ -6,3 +6,5 @@ venv/
 build/
 dist/
 windows-wheels/
+/04_digit_model/best.previous.pt
+/08_defect_model/best.previous.pt

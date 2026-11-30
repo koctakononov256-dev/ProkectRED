@@ -82,6 +82,44 @@ def check_model_inputs(root):
     print("OK: окна 640 × 640, координаты меток и размер входа модели дефектов")
 
 
+def check_weight_import(root):
+    target = root / "best.pt"
+    previous = root / "best.previous.pt"
+    incoming = root / "yolo11s.pt"
+    target.write_bytes(b"old")
+    incoming.write_bytes(b"new")
+    cancel = Event()
+    valid_model = Mock()
+    valid_model.predict.return_value = [SimpleNamespace(boxes=[])]
+
+    with patch.object(m, "YOLO", return_value=valid_model) as load:
+        assert m.install_yolo_weights(incoming, target, cancel) == target
+        assert (target.read_bytes(), previous.read_bytes()) == (b"new", b"old")
+        assert Path(load.call_args.args[0]).parent.parent == root
+        assert m.install_yolo_weights(previous, target, cancel) == target
+        assert (target.read_bytes(), previous.read_bytes()) == (b"old", b"new")
+
+        valid_model.predict.return_value = [SimpleNamespace(boxes=None)]
+        try:
+            m.install_yolo_weights(incoming, target, cancel)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Модель без рамок не должна заменять рабочие веса")
+        assert (target.read_bytes(), previous.read_bytes()) == (b"old", b"new")
+
+        cancel.set()
+        try:
+            m.install_yolo_weights(incoming, target, cancel)
+        except InterruptedError:
+            pass
+        else:
+            raise AssertionError("Отмена должна остановить импорт весов")
+        assert (target.read_bytes(), previous.read_bytes()) == (b"old", b"new")
+
+    print("OK: проверка новых весов, защита текущей модели и откат")
+
+
 def run():
     app = QApplication([])
     m.WorkerExpMainWindow._show_welcome_screen = lambda self: m.ensure_workspace_dirs()
@@ -92,6 +130,7 @@ def run():
     m.open_system_folder = lambda *_: None
     m.ensure_workspace_dirs()
     check_model_inputs(Path(test_profile.name))
+    check_weight_import(Path(test_profile.name))
     win.show()
     app.processEvents()
 
