@@ -267,6 +267,35 @@ def invalidate_yolo_cache(model_path: str):
         _MODEL_CACHE.pop(model_path, None)
 
 
+def install_yolo_weights(source: Path, target: Path, cancel):
+    check_cancelled(cancel)
+    if source.resolve() == target.resolve():
+        invalidate_yolo_cache(str(target))
+        return target
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(prefix='.weights-', dir=target.parent) as tmp:
+        staged = Path(tmp) / 'best.pt'
+        shutil.copy2(source, staged)
+        check_cancelled(cancel)
+        model = YOLO(str(staged))
+        sample = np.zeros((64, 64, 3), dtype=np.uint8)
+        results = model.predict(sample, imgsz=64, device='cpu', save=False, verbose=False)
+        if len(results) != 1 or results[0].boxes is None:
+            raise ValueError('Модель должна возвращать рамки объектов.')
+
+        previous = target.with_name('best.previous.pt')
+        staged_previous = Path(tmp) / previous.name
+        if target.is_file():
+            shutil.copy2(target, staged_previous)
+        check_cancelled(cancel)
+        if staged_previous.is_file():
+            staged_previous.replace(previous)
+        staged.replace(target)
+        invalidate_yolo_cache(str(target))
+    return target
+
+
 def get_ocr():
     with _MODEL_LOCK:
         if _OCR_CACHE['reader'] is None:
@@ -3882,17 +3911,9 @@ class WorkerExpMainWindow(QMainWindow):
         target = Path(folder) / 'best.pt'
 
         def operation(_progress, _log, cancel):
-            target.parent.mkdir(parents=True, exist_ok=True)
-            if Path(path).resolve() != target.resolve():
-                with TemporaryDirectory(prefix='.weights-', dir=target.parent) as tmp:
-                    staged = Path(tmp) / 'best.pt'
-                    shutil.copy2(path, staged)
-                    check_cancelled(cancel)
-                    staged.replace(target)
-            return target
+            return install_yolo_weights(Path(path), target, cancel)
 
-        def success(result):
-            invalidate_yolo_cache(str(result))
+        def success(_result):
             self.update_models_status_label()
             self.append_log(f"[СИСТЕМА] ✓ {label}: веса обновлены")
             if not self._close_after_worker:

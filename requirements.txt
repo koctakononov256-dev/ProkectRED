@@ -6,6 +6,6 @@ numpy>=1.24.0,<2.3.0
 Pillow>=10.0.0
 opencv-python-headless>=4.9.0
 torch>=2.1.0
-ultralytics>=8.1.0
+ultralytics==8.4.211
 easyocr>=1.7.1
 pydicom>=2.4.0
